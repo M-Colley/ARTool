@@ -8,6 +8,9 @@ Minor changes:
 Bug fixes:
 
 * Fix broken examples due to changes in `emmeans`.
+* `summary.art()` no longer errors with "Aligned responses do not sum to ~0"
+  for very large samples or response values: the tolerance now scales with the
+  magnitude of the aligned responses (#52).
 
 
 # ARTool 0.11.1

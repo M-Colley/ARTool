@@ -266,7 +266,12 @@ summary.art = function(object, ...) {
 
     #verify that aligned responses sum to 0 (using fuzzy compare)
     m$aligned.col.sums = colSums(m$aligned)
-    if (!isTRUE(all.equal(as.vector(m$aligned.col.sums), rep(0, length(m$aligned.col.sums))))) {
+    #tolerance scales with the magnitude of the values the aligned responses
+    #are computed from (aligned responses and cell means, at least 1), so that
+    #floating point error does not trigger an error for large samples or
+    #large response values
+    col.scale = pmax(1, colSums(abs(m$aligned)), sum(abs(m$cell.means[, ncol(m$cell.means)])))
+    if (any(abs(m$aligned.col.sums) > sqrt(.Machine$double.eps) * col.scale)) {
         stop("Aligned responses do not sum to ~0. ART may not be appropriate.")
     }
 
