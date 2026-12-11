@@ -259,3 +259,56 @@ test_that("throws error if model is not an ART model",{
     m = aov(DryMatter ~ Moisture*Fertilizer, data = Higgins1990Table5)
     expect_error(art.con(m, ~ Moisture*Fertilizer))
 })
+
+test_that("art.con interaction contrasts with within-subject variables in Error() match the grouping-term model", {
+    # Error(S/(A*B)) names the within-subject variables. The ART-C model must replace them with the
+    # concatenated variable in the error term too (Error(S/AB)); otherwise the estimates contradict
+    # the data (2 x 2) or computing them fails (2 x 3). Error terms are not involved in aligning and
+    # ranking, so with balanced data the estimates must equal those of the (1|S) model.
+    data(ElkinAB, package = "ARTool")
+    m.error = art(Y ~ A*B + Error(S/(A*B)), data = ElkinAB)
+    m.lmer = art(Y ~ A*B + (1|S), data = ElkinAB)
+    con.error = summary(suppressWarnings(art.con(m.error, "A:B", adjust = "none")))
+    con.lmer = summary(art.con(m.lmer, "A:B", adjust = "none"))
+    expect_equal(con.error$contrast, con.lmer$contrast)
+    expect_equal(con.error$estimate, con.lmer$estimate, tolerance = 1e-8)
+
+    # direction agrees with the cell means of the ranks
+    ranks = rank(ElkinAB$Y)
+    cell.means = tapply(ranks, list(ElkinAB$A, ElkinAB$B), mean)
+    expect_equal(
+        sign(con.error$estimate[con.error$contrast == "A1,B1 - A2,B1"]),
+        sign(cell.means["A1", "B1"] - cell.means["A2", "B1"])
+    )
+
+    # 2 x 3 x 2: interaction contrasts of a pair of within-subject factors
+    data(ElkinABC, package = "ARTool")
+    m.error = art(Y ~ A*B*C + Error(S/(A*B*C)), data = ElkinABC)
+    m.lmer = art(Y ~ A*B*C + (1|S), data = ElkinABC)
+    for (term in c("A:B", "A:C", "B:C", "A:B:C")) {
+        con.error = summary(suppressWarnings(art.con(m.error, term, adjust = "none")))
+        con.lmer = summary(art.con(m.lmer, term, adjust = "none"))
+        expect_equal(con.error$estimate, con.lmer$estimate, tolerance = 1e-8)
+    }
+})
+
+test_that("art.con refuses interaction contrasts mixing between- and within-subject variables with Error()", {
+    data(Higgins1990Table5, package = "ARTool")
+    m = art(DryMatter ~ Moisture*Fertilizer + Error(Tray), data = Higgins1990Table5)
+    expect_error(art.con(m, "Moisture:Fertilizer"), "between-Tray variables \\(Moisture\\)")
+    m = art(DryMatter ~ Moisture*Fertilizer + Error(Tray/Fertilizer), data = Higgins1990Table5)
+    expect_error(art.con(m, "Moisture:Fertilizer"), "\\(1\\|Tray\\)")
+    # single-factor contrasts on the same model are unaffected
+    expect_error(art.con(m, "Moisture"), NA)
+})
+
+test_that("art.con interaction contrasts of between-subject variables with Error() match the grouping-term model", {
+    set.seed(5)
+    df = expand.grid(S = factor(1:24), W = factor(c("W1", "W2")))
+    df$G = factor(rep(c("G1", "G2"), 12))[as.integer(df$S)]
+    df$H = factor(rep(c("H1", "H1", "H2", "H2"), 6))[as.integer(df$S)]
+    df$Y = exp(rnorm(nrow(df), (df$G == "G2") * (df$H == "H2") + rnorm(24)[df$S], 1))
+    con.error = summary(suppressWarnings(art.con(art(Y ~ G*H*W + Error(S/W), data = df), "G:H", adjust = "none")))
+    con.lmer = summary(art.con(art(Y ~ G*H*W + (1|S), data = df), "G:H", adjust = "none"))
+    expect_equal(con.error$estimate, con.lmer$estimate, tolerance = 1e-8)
+})

@@ -74,6 +74,15 @@ or \code{\link{artlm}} (when \code{interaction = TRUE}) to get the linear
 model necessary for the requested contrast, computes estimated marginal
 means on the linear model using \code{\link[emmeans]{emmeans}}, and conducts contrasts
 using \code{\link[emmeans]{contrast}}.
+
+For models with \code{Error()} terms, the variables of an interaction
+contrast are replaced by their concatenation in the error terms as well
+(e.g. \code{Error(S/(A*B))} becomes \code{Error(S/AB)} for the contrast
+\code{"A:B"}). Interaction contrasts that combine variables that are
+constant within the blocks of an error term (between-subjects variables)
+with variables that vary within them (within-subjects variables) cannot be
+estimated correctly from such a model and raise an error; fit the
+\code{\link{art}} model with a grouping term such as \code{(1|S)} instead.
 }
 \section{Formula}{
  Contrasts compare combinations of levels from multiple

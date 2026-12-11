@@ -251,6 +251,16 @@ generate.art.concatenated.model = function(m.f, m.f.parsed, art.concatenated.df,
     m.f.response = m.f.parsed$response
     m.f.grouping.variables = m.f.parsed$grouping.variables
     m.f.error.variables = m.f.parsed$error.variables
+    # replace the interaction variables in the error terms with the concatenated variable,
+    # as is done for the fixed variables above. e.g. Error(g/(a*b)) with contrast a:b -> Error(g/(ab*ab)),
+    # which is the same error model as Error(g/ab). Leaving the original variables in the error term
+    # gives error strata (e.g. g:a and g:b) that no longer correspond to a fixed term, and emmeans'
+    # intra-block estimates for the concatenated variable are then wrong (or fail).
+    error.substitution = rep(list(f.concat.interaction.variable), length(f.interaction.variables))
+    names(error.substitution) = vapply(f.interaction.variables, as.character, character(1))
+    m.f.error.variables = lapply(m.f.error.variables, function(error.term) {
+        do.call(substitute, list(error.term, error.substitution))
+    })
 
     # collapse fixed variable vector into string separated by *
     # e.g. list(ac,b) -> "ac*b"
@@ -276,6 +286,47 @@ generate.art.concatenated.model = function(m.f, m.f.parsed, art.concatenated.df,
     # make art concatenated model
     m = art(art.concatenated.formula, data = art.concatenated.df)
     m
+}
+
+### checks that an interaction contrast on a model with error terms does not combine variables
+### that are constant within the blocks of an error term (between-block variables) with variables
+### that vary within them (within-block variables). The concatenated variable would then lie partly
+### in the between-block stratum and partly in the within-block strata, and emmeans' estimates
+### for aovlist models of comparisons across levels of the between-block variables are wrong.
+### m.f.parsed: parsed model formula
+### df: data used to create the art model
+### f.parsed: parsed contrast formula
+### returns: NULL invisibly; throws an error for such contrasts
+check.art.con.error.strata = function(m.f.parsed, df, f.parsed) {
+    if (length(m.f.parsed$error.variables) == 0 || length(f.parsed$interaction.variables) < 2) {
+        return(invisible(NULL))
+    }
+    interaction.variables = vapply(f.parsed$interaction.variables, as.character, character(1))
+    for (error.term in m.f.parsed$error.variables) {
+        # block variable of the error term, e.g. Error(S/(A*B)) -> S
+        block = error.term[[2]]
+        while (is.call(block) && identical(block[[1]], quote(`/`))) {
+            block = block[[2]]
+        }
+        if (!is.name(block) || !(as.character(block) %in% names(df))) {
+            next
+        }
+        block = as.character(block)
+        varies.within.block = vapply(interaction.variables, function(variable) {
+            any(tapply(df[[variable]], df[[block]], function(x) length(unique(x)) > 1), na.rm = TRUE)
+        }, logical(1))
+        if (any(varies.within.block) && !all(varies.within.block)) {
+            stop(
+                "Interaction contrasts that combine between-", block, " variables (",
+                paste(interaction.variables[!varies.within.block], collapse = ", "), ") with within-",
+                block, " variables (", paste(interaction.variables[varies.within.block], collapse = ", "),
+                ")\ncannot be estimated correctly from a model with Error() terms: comparisons across levels of\n",
+                "the between-", block, " variables would be wrong. Fit the art model with a grouping term\n",
+                "instead, e.g. replace Error(", deparse0(error.term[[2]]), ") by (1|", block, "), and use art.con() on that model."
+            )
+        }
+    }
+    invisible(NULL)
 }
 
 ### called internally from artlm.con.
@@ -304,6 +355,8 @@ artlm.con.internal = function(m, f.parsed, response, factor.contrasts, ...) {
     df = m$data
     # parse model formula
     m.f.parsed = parse.art.model.formula(m.f, f.parsed)
+    # refuse interaction contrasts whose concatenated variable spans error strata
+    check.art.con.error.strata(m.f.parsed, df, f.parsed)
     # concatenarte columns in df corresponding to interaction terms in f
     art.concatenated.df = generate.art.concatenated.df(m.f.parsed, df, f.parsed)
     # concatenate terms in m.f correcsponding to interaction terms in f and create new art model

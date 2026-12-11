@@ -1,3 +1,20 @@
+# ARTool (development version)
+
+Bug fixes:
+
+* `art.con()` and `artlm.con()` interaction contrasts on models whose `Error()`
+  terms name the within-subjects variables (e.g. `Error(S/(A*B))`) kept those
+  variables in the error term of the ART-C model, so the estimates contradicted
+  the data (2 x 2 designs) or could not be computed (larger designs). The
+  variables are now replaced by their concatenation in the error term too, and
+  the estimates equal those of the corresponding `(1|S)` model.
+* Interaction contrasts that combine between- and within-subjects variables on
+  a model with `Error()` terms now raise an error: `emmeans` cannot estimate
+  the between-subjects comparisons of the concatenated variable from such a
+  model, so they were wrong. Fit the model with a grouping term (e.g. `(1|S)`)
+  instead.
+
+
 # ARTool 0.11.2
 
 Minor changes:
